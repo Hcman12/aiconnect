@@ -1,0 +1,122 @@
+// The site's tools, registered with the browser through WebMCP (https://webmachinelearning.github.io/webmcp/), so that
+// the browser's own agent calls the tools the chat calls. WebMCP is a draft whose entry point moved twice: a page
+// registers on `window.toolManager` since 14 December 2026, and did so on `document.modelContext`, then before that on
+// `navigator.modelContext`, in the versions of Chrome that shipped earlier drafts. A browser with none of the three
+// gets no registration, no error and no request for the tools.
+
+import { inlineData } from './chatContent.ts';
+import { isToolError } from './toolError.ts';
+import type { ToolDefinition, ToolResultPart, ToolSource } from './types.ts';
+
+interface ToolRegistry {
+  registerTool(tool: object, options: { signal: AbortSignal }): Promise<void> | void;
+}
+
+interface Browser {
+  registry: ToolRegistry;
+  // How this draft wants a tool described.
+  describe: (tool: ToolDefinition) => object;
+}
+
+type Execute = (input: Record<string, unknown>, options?: { signal?: AbortSignal }) => Promise<object>;
+
+// Every result has the shape of an MCP tool result, which `toolManager` asks each tool to declare.
+const OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: { content: { type: 'array', items: { type: 'object' } }, isError: { type: 'boolean' } },
+  required: ['content'],
+};
+
+function currentShape({ title, description, inputSchema, annotations }: ToolDefinition): object {
+  return {
+    naturalLanguageProperties: {
+      ...(title ? { title } : {}),
+      description,
+      inputSchema,
+      outputSchema: OUTPUT_SCHEMA,
+      ...(annotations?.readOnlyHint === true ? { annotations: { effectHint: 'none' } } : {}),
+    },
+  };
+}
+
+function olderShape({ title, description, inputSchema, annotations }: ToolDefinition): object {
+  return {
+    ...(title ? { title } : {}),
+    description,
+    inputSchema,
+    ...(annotations?.readOnlyHint === true ? { annotations: { readOnlyHint: true } } : {}),
+  };
+}
+
+// `document.modelContext` may stay in a browser without `registerTool`, so the method decides and not the object.
+function registryOf(owner: unknown, key: string): ToolRegistry | null {
+  const found = (owner as Record<string, Partial<ToolRegistry> | undefined> | undefined)?.[key];
+  return typeof found?.registerTool === 'function' ? found as ToolRegistry : null;
+}
+
+function webMcpOf({ window, document, navigator }: typeof globalThis): Browser | null {
+  const current = registryOf(window, 'toolManager');
+  if (current) {
+    return { registry: current, describe: currentShape };
+  }
+  const older = registryOf(document, 'modelContext') ?? registryOf(navigator, 'modelContext');
+  return older && { registry: older, describe: olderShape };
+}
+
+function contentBlock(part: ToolResultPart): object {
+  if (part.type === 'text') {
+    return { type: 'text', text: part.text };
+  }
+  const image = inlineData(part.url);
+  // MCP holds an image as base64 only, so an image at an address goes as a link to it.
+  return image
+    ? { type: 'image', data: image.data, mimeType: image.mediaType }
+    : { type: 'resource_link', name: 'image', uri: part.url };
+}
+
+function mcpResult(result: string | ToolResultPart[]): object {
+  if (typeof result !== 'string') {
+    return { content: result.map(contentBlock) };
+  }
+  return { content: [{ type: 'text', text: result }], ...(isToolError(result) ? { isError: true } : {}) };
+}
+
+// Registers each tool of the source with the browser's agent, and returns the function that unregisters them, which
+// may be called before the source has listed its tools. A tool the browser refuses, as one whose name another script
+// of the page took, is reported in the console and leaves the others registered. A call that throws rejects, and the
+// browser tells its agent that the tool failed.
+export function registerWebMcpTools(source: ToolSource): () => void {
+  const browser = webMcpOf(globalThis);
+  if (!browser) {
+    return () => {};
+  }
+  const { registry, describe } = browser;
+  const registration = new AbortController();
+
+  const register = async (tool: ToolDefinition) => {
+    const execute: Execute = async (input, options) => (
+      mcpResult(await source.callTool(tool.name, input, options?.signal ? { signal: options.signal } : undefined))
+    );
+    try {
+      await registry.registerTool({ name: tool.name, ...describe(tool), execute }, { signal: registration.signal });
+    } catch (error) {
+      if (!registration.signal.aborted) {
+        console.warn(`AI Connect: the browser did not register the tool ${tool.name} through WebMCP.`, error);
+      }
+    }
+  };
+
+  const registerAll = async () => {
+    const tools = await source.listTools({ signal: registration.signal });
+    if (!registration.signal.aborted) {
+      await Promise.all(tools.map(register));
+    }
+  };
+  registerAll().catch((error: unknown) => {
+    if (!registration.signal.aborted) {
+      console.warn('AI Connect: the tools could not be listed, so WebMCP has none of them.', error);
+    }
+  });
+
+  return () => registration.abort();
+}

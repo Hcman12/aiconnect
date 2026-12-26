@@ -66,3 +66,4 @@ export type { PlanAccess, PlanOffer, PlanPrice, PlanSubscription } from './webAc
 export type { PlanLevel } from './webAccounts/tensorPassAccount.ts';
 export { WEB_ACCOUNT_NAMES } from './webAccounts/webAccount.ts';
 export type { WebAccountId } from './webAccounts/webAccountStore.ts';
+export { registerWebMcpTools } from './webMcp.ts';
