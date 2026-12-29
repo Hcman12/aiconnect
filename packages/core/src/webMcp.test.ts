@@ -215,3 +215,22 @@ test('a call asks the source for the images of its result', async () => {
   assert.deepEqual(await toolManager.tools.get('search')!.execute({}),
     { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
 });
+
+test('a tool with no description registers with its title, or its name, in place of it', async () => {
+  const titled: ToolDefinition = { ...SEARCH, description: '' };
+  const named: ToolDefinition = { ...ORDER, description: '' };
+  const source = { ...bookshop(), listTools: async () => [titled, named] };
+  const toolManager = fakeRegistry();
+  browserWith({ window: { toolManager } });
+  registerWebMcpTools(source);
+  const modelContext = fakeRegistry();
+  browserWith({ document: { modelContext } });
+  registerWebMcpTools(source);
+  await setImmediate();
+  const current = (name: string) => (
+    described(toolManager.tools.get(name)) as { naturalLanguageProperties?: { description: string } }
+  ).naturalLanguageProperties?.description;
+  const older = (name: string) => (described(modelContext.tools.get(name)) as { description?: string }).description;
+  assert.deepEqual([current('search'), current('order')], ['Search the books', 'order']);
+  assert.deepEqual([older('search'), older('order')], ['Search the books', 'order']);
+});

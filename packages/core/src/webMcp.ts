@@ -27,11 +27,15 @@ const OUTPUT_SCHEMA = {
   required: ['content'],
 };
 
-function currentShape({ title, description, inputSchema, annotations }: ToolDefinition): object {
+// The browser refuses a tool with an empty description, which McpToolSource gives a tool whose server wrote none.
+const descriptionOf = ({ description, title, name }: ToolDefinition): string => description || title || name;
+
+function currentShape(tool: ToolDefinition): object {
+  const { title, inputSchema, annotations } = tool;
   return {
     naturalLanguageProperties: {
       ...(title ? { title } : {}),
-      description,
+      description: descriptionOf(tool),
       inputSchema,
       outputSchema: OUTPUT_SCHEMA,
       ...(annotations?.readOnlyHint === true ? { annotations: { effectHint: 'none' } } : {}),
@@ -39,10 +43,11 @@ function currentShape({ title, description, inputSchema, annotations }: ToolDefi
   };
 }
 
-function olderShape({ title, description, inputSchema, annotations }: ToolDefinition): object {
+function olderShape(tool: ToolDefinition): object {
+  const { title, inputSchema, annotations } = tool;
   return {
     ...(title ? { title } : {}),
-    description,
+    description: descriptionOf(tool),
     inputSchema,
     ...(annotations?.readOnlyHint === true ? { annotations: { readOnlyHint: true } } : {}),
   };
