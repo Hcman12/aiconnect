@@ -204,3 +204,14 @@ test('a refused tool leaves the others registered, and tools that cannot be list
   await setImmediate();
   assert.match(String(warn.mock.calls[1]!.arguments[0]), /could not be listed/);
 });
+
+test('a call asks the source for the images of its result', async () => {
+  const toolManager = fakeRegistry();
+  browserWith({ window: { toolManager } });
+  registerWebMcpTools(bookshop(async (_name, _args, options) => (
+    options?.images ? [{ type: 'image', url: 'data:image/png;base64,AAAA' }] : 'An image, not included'
+  )));
+  await setImmediate();
+  assert.deepEqual(await toolManager.tools.get('search')!.execute({}),
+    { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
+});

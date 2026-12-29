@@ -94,8 +94,11 @@ export function registerWebMcpTools(source: ToolSource): () => void {
   const registration = new AbortController();
 
   const register = async (tool: ToolDefinition) => {
+    // Without `images`, McpToolSource answers with a description of each image in place of the image.
     const execute: Execute = async (input, options) => (
-      mcpResult(await source.callTool(tool.name, input, options?.signal ? { signal: options.signal } : undefined))
+      mcpResult(await source.callTool(tool.name, input, {
+        images: true, ...(options?.signal ? { signal: options.signal } : {}),
+      }))
     );
     try {
       await registry.registerTool({ name: tool.name, ...describe(tool), execute }, { signal: registration.signal });
