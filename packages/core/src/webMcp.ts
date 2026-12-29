@@ -5,6 +5,7 @@
 // gets no registration, no error and no request for the tools.
 
 import { inlineData } from './chatContent.ts';
+import { eitherSignal } from './eitherSignal.ts';
 import { isToolError } from './toolError.ts';
 import type { ToolDefinition, ToolResultPart, ToolSource } from './types.ts';
 
@@ -107,7 +108,8 @@ function mcpResult(result: string | ToolResultPart[]): object {
 // Registers each tool of the source with the browser's agent, and returns the function that unregisters them, which
 // may be called before the source has listed its tools. A tool the browser refuses, as one whose name another script
 // of the page took, is reported in the console and leaves the others registered. A call that throws rejects, and the
-// browser tells its agent that the tool failed.
+// browser tells its agent that the tool failed. Unregistering also stops the calls still running, which the browser
+// leaves running on its own.
 export function registerWebMcpTools(source: ToolSource): () => void {
   const browser = webMcpOf(globalThis);
   if (!browser) {
@@ -120,7 +122,7 @@ export function registerWebMcpTools(source: ToolSource): () => void {
     // Without `images`, McpToolSource answers with a description of each image in place of the image.
     const execute: Execute = async (input, options) => (
       mcpResult(await source.callTool(tool.name, input, {
-        images: true, ...(options?.signal ? { signal: options.signal } : {}),
+        images: true, signal: eitherSignal(options?.signal, registration.signal),
       }))
     );
     try {

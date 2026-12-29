@@ -149,7 +149,7 @@ test('a call runs the source\'s tool with its arguments and signal, and answers 
       { type: 'resource_link', name: 'image', uri: 'https://shop.example/cover.png' },
     ],
   });
-  assert.deepEqual(signals, [signal, undefined]);
+  assert.deepEqual(signals.map((received) => received?.aborted), [false, false]);
 });
 
 test('a call that throws rejects, and a tool error the source answers is marked as one', async () => {
@@ -268,4 +268,24 @@ test('a browser that knows both ways, and refuses a name it lost, unregisters wi
   assert.equal(registry.tools.size, 2);
   unregister();
   assert.equal(registry.tools.size, 0);
+});
+
+test('the signal of a call aborts when the agent cancels it, and when the tools are unregistered', async () => {
+  const toolManager = fakeRegistry();
+  browserWith({ window: { toolManager } });
+  const signals = new Map<string, AbortSignal | undefined>();
+  const unregister = registerWebMcpTools(bookshop(async (name, _args, options) => {
+    signals.set(name, options?.signal);
+    return 'Done';
+  }));
+  await setImmediate();
+  const agent = new AbortController();
+  await toolManager.tools.get('search')!.execute({}, { signal: agent.signal });
+  await toolManager.tools.get('order')!.execute({});
+  const stopped = () => ['search', 'order'].map((name) => signals.get(name)?.aborted);
+  assert.deepEqual(stopped(), [false, false]);
+  agent.abort();
+  assert.deepEqual(stopped(), [true, false]);
+  unregister();
+  assert.deepEqual(stopped(), [true, true]);
 });
