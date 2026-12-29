@@ -234,3 +234,38 @@ test('a tool with no description registers with its title, or its name, in place
   assert.deepEqual([current('search'), current('order')], ['Search the books', 'order']);
   assert.deepEqual([older('search'), older('order')], ['Search the books', 'order']);
 });
+
+test('a browser that knows no signal unregisters each tool by its name, once', async () => {
+  const tools = new Set(['other']);
+  const removed: string[] = [];
+  const modelContext = {
+    registerTool: (tool: RegisteredTool) => void tools.add(tool.name),
+    unregisterTool: (name: string) => {
+      removed.push(name);
+      tools.delete(name);
+    },
+  };
+  browserWith({ navigator: { modelContext } });
+  const unregister = registerWebMcpTools(bookshop());
+  await setImmediate();
+  assert.deepEqual([...tools], ['other', 'search', 'order']);
+  unregister();
+  unregister();
+  assert.deepEqual([...tools], ['other']);
+  assert.deepEqual(removed, ['search', 'order']);
+});
+
+test('a browser that knows both ways, and refuses a name it lost, unregisters with no error', async () => {
+  const registry = fakeRegistry();
+  const unregisterTool = (name: string) => {
+    if (!registry.tools.delete(name)) {
+      throw new DOMException(`${name} is not registered`, 'InvalidStateError');
+    }
+  };
+  browserWith({ navigator: { modelContext: { ...registry, unregisterTool } } });
+  const unregister = registerWebMcpTools(bookshop());
+  await setImmediate();
+  assert.equal(registry.tools.size, 2);
+  unregister();
+  assert.equal(registry.tools.size, 0);
+});

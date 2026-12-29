@@ -10,6 +10,8 @@ import type { ToolDefinition, ToolResultPart, ToolSource } from './types.ts';
 
 interface ToolRegistry {
   registerTool(tool: object, options: { signal: AbortSignal }): Promise<void> | void;
+  // Only in the first versions of the API, whose `registerTool` knew no signal.
+  unregisterTool?(name: string): void;
 }
 
 interface Browser {
@@ -68,6 +70,22 @@ function webMcpOf({ window, document, navigator }: typeof globalThis): Browser |
   return older && { registry: older, describe: olderShape };
 }
 
+// Takes the tool away by its name when the registration ends, in a browser that would keep it past the signal.
+function unregisterByName(registry: ToolRegistry, name: string, signal: AbortSignal): void {
+  const unregister = () => {
+    try {
+      registry.unregisterTool?.(name);
+    } catch {
+      // A browser that knows both ways already took the tool away with the signal, and refuses a name it lost.
+    }
+  };
+  if (signal.aborted) {
+    unregister();
+  } else {
+    signal.addEventListener('abort', unregister, { once: true });
+  }
+}
+
 function contentBlock(part: ToolResultPart): object {
   if (part.type === 'text') {
     return { type: 'text', text: part.text };
@@ -107,6 +125,7 @@ export function registerWebMcpTools(source: ToolSource): () => void {
     );
     try {
       await registry.registerTool({ name: tool.name, ...describe(tool), execute }, { signal: registration.signal });
+      unregisterByName(registry, tool.name, registration.signal);
     } catch (error) {
       if (!registration.signal.aborted) {
         console.warn(`AI Connect: the browser did not register the tool ${tool.name} through WebMCP.`, error);
